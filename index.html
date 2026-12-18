@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Spill, the misbehaving ink</title>
+<meta name="claude:search" content="An interactive showcase page for a fictional bottle of ink called Spill. Stir real-time fluid ink, scroll to take the bottle apart, type a word for thousands of droplets to form, tear a hanging cloth print, then knock the whole page over and throw its letters around. Bright vermilion, pink and ultramarine poster look. A creative frontend, WebGL and physics playground.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Zen+Kaku+Gothic+New:wght@500;700&display=swap">
+<style>
+:root{color-scheme:light;--paper:#fffdfb;--ink:#17112b;--red:#f5431f;--pink:#ffbccb;--blue:#2434dc;--pad:max(5vw,16px)}
+*{box-sizing:border-box;min-width:0}
+html{height:100%}
+body{margin:0;background:var(--paper);color:var(--ink);font:500 17px/1.55 "Zen Kaku Gothic New",system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Dela Gothic One",Impact,sans-serif;font-weight:400;margin:0;line-height:1.05}
+h1{font-size:clamp(88px,25vw,360px);line-height:.95;letter-spacing:-.02em}
+h2{font-size:clamp(34px,5vw,60px);text-wrap:balance}
+p{margin:0;max-width:46ch}
+section{position:relative}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:pan-y;display:block}
+button,input{font:700 16px/1 "Zen Kaku Gothic New",system-ui,sans-serif;min-height:46px;border-radius:23px;border:2px solid var(--ink);padding:0 20px;background:var(--paper);color:var(--ink)}
+button{cursor:pointer}
+button:hover,button[aria-pressed=true]{background:var(--ink);color:var(--paper)}
+:focus-visible{outline:3px solid var(--blue);outline-offset:3px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.ch,.w{display:inline-block;white-space:pre}
+/* everything that can fall sits above the canvases */
+.fall{position:relative;z-index:5}
+.broken .fall{z-index:40;will-change:transform;user-select:none}
+.broken{overflow:hidden;cursor:grab}
+.broken canvas{pointer-events:none}
+.broken *{touch-action:none}
+.home .fall{transition:transform .9s cubic-bezier(.2,1.3,.4,1)}
+
+#pour{height:100vh;height:100svh;min-height:560px;display:flex;flex-direction:column;justify-content:space-between;padding:20px var(--pad) 84px;background:radial-gradient(circle at 70% 40%,#ff9a7d,#ffd9de 40%,var(--paper) 70%)}
+#pour>*:not(canvas){pointer-events:none}
+#pour button,#pour a{pointer-events:auto}
+header{display:flex;justify-content:space-between;align-items:center;gap:16px}
+header a{color:inherit;font-weight:700;text-underline-offset:5px;padding:12px 0}
+header nav{display:flex;gap:22px}
+.foot{display:flex;justify-content:space-between;align-items:end;gap:24px;flex-wrap:wrap}
+.foot p{font-size:clamp(17px,1.6vw,21px);font-weight:700;max-width:34ch}
+#inks button{display:flex;align-items:center;gap:10px;padding:0 16px 0 10px}
+#inks i{width:24px;height:24px;border-radius:50%}
+
+#bottle{height:320vh;background:var(--pink)}
+.stick{position:sticky;top:0;height:100vh;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);align-items:center;gap:4vw;padding:0 var(--pad);overflow:hidden}
+.stick p{margin-top:18px}
+.stick svg{height:94vh;width:100%;overflow:visible}
+svg text{font:700 19px "Zen Kaku Gothic New",sans-serif;fill:var(--ink)}
+
+#words{height:100vh;min-height:620px;background:var(--red);display:flex;flex-direction:column;justify-content:space-between;padding:clamp(40px,7vh,80px) var(--pad) 84px}
+#words canvas{z-index:0}
+#words p{margin-top:14px}
+#words .head,#words form{pointer-events:none}
+#words form>*{pointer-events:auto}
+#words label{font-weight:700}
+#word{width:210px}
+
+#cloth{height:100vh;min-height:640px;background:var(--blue);color:var(--paper);display:flex;flex-direction:column;justify-content:space-between;padding:clamp(40px,7vh,80px) var(--pad) 84px}
+#cloth>*:not(canvas){pointer-events:none}
+#cloth button{pointer-events:auto}
+#cloth canvas{cursor:grab;pointer-events:auto!important}
+#cloth p{margin-top:14px}
+#cloth button:hover,#cloth button[aria-pressed=true]{background:var(--pink);color:var(--ink)}
+
+#end{min-height:100vh;display:grid;align-content:space-between;gap:60px;padding:clamp(48px,9vh,100px) var(--pad) 96px;background:var(--pink)}
+#end h2{font-size:clamp(46px,10vw,150px)}
+#end .big{background:var(--red);color:var(--ink);font-size:20px;min-height:62px;border-radius:31px;padding:0 32px}
+#end .big:hover{background:var(--ink);color:var(--paper)}
+#end .lead{font-size:20px;margin:22px 0 28px}
+.made{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:28px;border-top:3px solid var(--ink);padding-top:22px}
+.made b{display:block;font-size:20px}
+#smash{position:fixed;right:16px;bottom:16px;z-index:60;background:var(--ink);color:var(--paper)}
+#smash:hover{background:var(--red);color:var(--ink)}
+@media(max-width:760px){
+ header nav{gap:14px}header nav a:nth-child(n+3){display:none}
+ .stick{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);gap:8px;padding-top:28px}
+ .stick svg{height:100%}.stick p{margin-top:8px;font-size:16px}
+ .made{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(prefers-reduced-motion:reduce){#bottle{height:100vh}.home .fall{transition:none}}
+</style>
+</head>
+<body>
+<section id="pour">
+  <canvas id="fluid" aria-label="Ink moving through water. Move the pointer to stir it, press to drop more."></canvas>
+  <header class="fall-wrap">
+    <nav aria-label="Sections"><a data-b href="#bottle">Bottle</a><a data-b href="#words">Droplets</a><a data-b href="#cloth">Print</a><a data-b href="#end">Finale</a></nav>
+    <button data-b id="sound" aria-pressed="false">Sound</button>
+  </header>
+  <h1 data-l>Spill</h1>
+  <div class="foot">
+    <p data-w>An ink that refuses to stay on the page. Stir it. Press to drop more.</p>
+    <div class="row" id="inks" role="group" aria-label="Ink colour"></div>
+  </div>
+</section>
+
+<section id="bottle">
+  <div class="stick">
+    <div><h2 data-w>Keep scrolling. It comes apart.</h2><p data-w>Five parts, one of them alive. Scroll back up and the bottle puts itself together again.</p></div>
+    <svg viewBox="0 0 560 920" role="img" aria-label="An ink bottle separating into cap, dropper, glass, label and ink">
+      <defs>
+        <linearGradient id="gc"><stop offset="0" stop-color="#3a2f5e"/><stop offset=".3" stop-color="#231a41"/><stop offset="1" stop-color="#110c22"/></linearGradient>
+        <linearGradient id="gg"><stop offset="0" stop-color="#fff" stop-opacity=".85"/><stop offset=".14" stop-color="#fff" stop-opacity=".2"/><stop offset=".8" stop-color="#fff" stop-opacity=".12"/><stop offset="1" stop-color="#b8264e" stop-opacity=".35"/></linearGradient>
+        <radialGradient id="gi" cx=".32" cy=".25" r=".95"><stop offset="0" stop-color="#ff8256"/><stop offset=".45" stop-color="#f5431f"/><stop offset="1" stop-color="#b81d1a"/></radialGradient>
+      </defs>
+      <g id="shadow"><ellipse cx="280" cy="640" rx="150" ry="16" fill="#e88aa2"/></g>
+      <g id="pip"><rect x="270" y="330" width="20" height="215" rx="8" fill="url(#gg)" stroke="#fff" stroke-width="2"/><rect x="274" y="430" width="12" height="108" rx="6" fill="#f5431f"/><path d="M271 540h18l-5 44h-8z" fill="#fff" opacity=".8"/></g>
+      <path id="blob" fill="url(#gi)"/>
+      <ellipse id="shine" fill="#fff" opacity=".55"/>
+      <g id="glass"><path d="M236 345h88v34q0 12 20 18 46 12 46 56v142q0 34-34 34H204q-34 0-34-34V453q0-44 46-56 20-6 20-18z" fill="url(#gg)" stroke="#fff" stroke-width="4"/><path d="M188 460q2-30 24-38" fill="none" stroke="#fff" stroke-width="9" stroke-linecap="round"/><path d="M188 482v94" stroke="#fff" stroke-width="9" stroke-linecap="round" opacity=".8"/><path d="M200 612h160" stroke="#fff" stroke-width="7" stroke-linecap="round" opacity=".5"/></g>
+      <g id="label"><rect x="206" y="462" width="148" height="112" rx="5" fill="#fffdfb"/><circle cx="325" cy="491" r="13" fill="#2434dc"/><text x="220" y="545" style="font:400 38px 'Dela Gothic One',sans-serif">Spill</text><text x="221" y="565" style="font-size:13px">Vermilion, 50 ml</text></g>
+      <g id="cap"><rect x="226" y="244" width="108" height="112" rx="13" fill="url(#gc)"/><path d="M246 258v84M262 258v84M280 258v84M298 258v84M314 258v84" stroke="#6b5c9c" stroke-width="3" opacity=".55"/><rect x="226" y="244" width="108" height="15" rx="7" fill="#554785"/></g>
+      <g id="tags">
+        <text x="350" y="72">Cap</text><text x="318" y="275">Dropper</text><text x="132" y="585" text-anchor="end">Glass</text><text x="425" y="606">Label</text><text x="385" y="850">Ink, still moving</text>
+      </g>
+    </svg>
+  </div>
+</section>
+
+<section id="words">
+  <canvas id="dots" aria-label="Thousands of droplets forming a word"></canvas>
+  <div class="head"><h2 data-w>Tell the droplets what to be</h2><p data-w>Type a word and they rearrange. Sweep the pointer through to scatter them.</p></div>
+  <form class="row"><label data-b for="word">Your word</label><input data-b id="word" maxlength="12" value="Hello" autocomplete="off"><button data-b type="button" data-s="fish">Fish</button><button data-b type="button" data-s="moon">Moon</button><button data-b type="button" data-s="wave">Wave</button></form>
+</section>
+
+<section id="cloth">
+  <canvas id="sheet" aria-label="A printed cloth hanging from a rail that can be pulled, cut and torn"></canvas>
+  <div><h2 data-w>The print is still wet</h2><p data-w>Pull it and it swings. Pull harder and it rips.</p></div>
+  <div class="row"><button data-b id="pull" aria-pressed="true">Pull</button><button data-b id="cut" aria-pressed="false">Cut</button><button data-b id="hang">Hang a new one</button></div>
+</section>
+
+<section id="end">
+  <div><h2 data-l>Now knock it over</h2><p class="lead" data-w>Every letter here has weight. Throw them, stack them, or press an empty spot to blast them apart.</p><button data-b class="big" id="smash2">Break this page</button></div>
+  <div class="made">
+    <div><b data-w>Fluid</b><span data-w>A live water simulation, solved on your graphics chip.</span></div>
+    <div><b data-w>Droplets</b><span data-w>Up to 26,000 points, each on its own spring.</span></div>
+    <div><b data-w>Cloth</b><span data-w>A mesh of threads that snap when overstretched.</span></div>
+    <div><b data-w>Gravity</b><span data-w>Real page text, handed to a physics engine.</span></div>
+  </div>
+  <p data-w>Spill is an invented product. There are no image or video files on this page: everything is drawn by code in your browser.</p>
+</section>
+<button id="smash">Break this page</button>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/matter-js/0.19.0/matter.min.js"></script>
+<script>
+{
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const clamp=(v,a=0,b=1)=>Math.min(b,Math.max(a,v));
+const rnd=(a,b)=>a+Math.random()*(b-a);
+
+/* ---------- split text into pieces that can fall ---------- */
+for(const el of $$('[data-l],[data-w]')){
+  const text=el.textContent;
+  const words=text.split(' ');
+  el.textContent='';
+  words.forEach((w,i)=>{
+    const s=document.createElement('span'); s.className='w';
+    if('l' in el.dataset) for(const c of w){const k=document.createElement('span');k.className='ch fall';k.textContent=c;s.append(k)}
+    else{s.classList.add('fall');s.textContent=w}
+    el.append(s); if(i<words.length-1) el.append(' ');
+  });
+  if(/^H/.test(el.tagName)) el.setAttribute('aria-label',text);
+}
+
+/* ---------- run a loop only while its section is on screen ---------- */
+const live=(el,fn)=>{
+  let on=false,last=0;
+  const tick=t=>{if(!on)return;const dt=Math.min((t-last)/1000||.016,.033);last=t;fn(dt,t/1000);requestAnimationFrame(tick)};
+  const io=new IntersectionObserver(([e])=>{const was=on;on=e.isIntersecting;if(on&&!was){last=performance.now();requestAnimationFrame(tick)}});
+  io.observe(el);
+};
+const fit=(c,max)=>{const d=Math.min(devicePixelRatio||1,max);const w=Math.round(c.clientWidth*d),h=Math.round(c.clientHeight*d);if(c.width!==w||c.height!==h){c.width=w;c.height=h;return true}return false};
+const at=(c,e)=>{const r=c.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top]};
+
+/* ---------- sound: small plucked notes, off until asked for ---------- */
+let ac=null,soundOn=false,lastNote=0;
+const pluck=(v=.12,n=Math.floor(Math.random()*9))=>{
+  if(!soundOn||!ac||ac.currentTime-lastNote<.05)return;
+  lastNote=ac.currentTime;
+  const scale=[0,3,5,7,10,12,15,17,19],o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime;
+  o.type='triangle';o.frequency.value=196*2**(scale[n%9]/12);
+  g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.0001,t+.9);
+  o.connect(g).connect(ac.destination);o.start(t);o.stop(t+.95);
+};
+$('#sound').onclick=e=>{soundOn=!soundOn;if(soundOn){ac??=new AudioContext();ac.resume();pluck()}e.currentTarget.setAttribute('aria-pressed',soundOn)};
+
+/* ---------- 1. fluid ink. Dye is stored as light absorbed, so colours mix like pigment ---------- */
+const INKS=[['Vermilion','#f5431f',[.03,1.35,2.3]],['Rose','#ff7fa6',[0,.85,.35]],['Marigold','#ffb414',[0,.38,2.2]],['Lagoon','#25b5c9',[1.7,.2,.12]]];
+let ink=0;
+$('#inks').innerHTML=INKS.map(([n,c],i)=>`<button data-b id="ink${i}" aria-pressed="${!i}"><i style="background:${c}"></i>${n}</button>`).join('');
+$$('#inks button').forEach((b,i)=>b.onclick=()=>{ink=i;$$('#inks button').forEach((x,j)=>x.setAttribute('aria-pressed',i===j))});
+$$('[data-b]').forEach(e=>e.classList.add('fall'));
+
+const program=(gl,v,f)=>{
+  const p=gl.createProgram();
+  for(const[t,s]of[[gl.VERTEX_SHADER,v],[gl.FRAGMENT_SHADER,f]]){const h=gl.createShader(t);gl.shaderSource(h,s);gl.compileShader(h);if(!gl.getShaderParameter(h,gl.COMPILE_STATUS))console.error(gl.getShaderInfoLog(h));gl.attachShader(p,h)}
+  gl.linkProgram(p);
+  const u={};for(let i=0,n=gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS);i<n;i++){const k=gl.getActiveUniform(p,i).name;u[k]=gl.getUniformLocation(p,k)}
+  return{p,u};
+};
+const makeFluid=c=>{
+  const gl=c.getContext('webgl2',{alpha:false,antialias:false});
+  if(!gl||!(gl.getExtension('EXT_color_buffer_float')||gl.getExtension('EXT_color_buffer_half_float'))){c.style.display='none';return null}
+  const V=`#version 300 es
+  in vec2 a;out vec2 v;void main(){v=a*.5+.5;gl_Position=vec4(a,0,1);}`;
+  const F=b=>program(gl,V,`#version 300 es
+  precision highp float;in vec2 v;out vec4 o;uniform sampler2D A,B;uniform vec2 px;${b}`);
+  const N=`vec2 L=v-vec2(px.x,0),R=v+vec2(px.x,0),D=v-vec2(0,px.y),T=v+vec2(0,px.y);`;
+  const P={
+    splat:F(`uniform vec2 pt;uniform vec3 col;uniform float r,asp;void main(){vec2 d=v-pt;d.x*=asp;o=vec4(texture(A,v).xyz+exp(-dot(d,d)/r)*col,1);}`),
+    adv:F(`uniform float dt,fade;void main(){o=texture(B,v-dt*texture(A,v).xy*px)/(1.+fade*dt);}`),
+    curl:F(`void main(){${N}o=vec4(.5*(texture(A,R).y-texture(A,L).y-texture(A,T).x+texture(A,D).x));}`),
+    vort:F(`uniform float dt;void main(){${N}float l=texture(B,L).x,r=texture(B,R).x,t=texture(B,T).x,b=texture(B,D).x,c=texture(B,v).x;vec2 f=.5*vec2(abs(t)-abs(b),abs(r)-abs(l));f/=length(f)+1e-4;f*=26.*c*vec2(1,-1);o=vec4(clamp(texture(A,v).xy+f*dt,-1000.,1000.),0,1);}`),
+    div:F(`void main(){${N}float l=texture(A,L).x,r=texture(A,R).x,t=texture(A,T).y,b=texture(A,D).y;vec2 c=texture(A,v).xy;if(L.x<0.)l=-c.x;if(R.x>1.)r=-c.x;if(T.y>1.)t=-c.y;if(D.y<0.)b=-c.y;o=vec4(.5*(r-l+t-b));}`),
+    pres:F(`void main(){${N}o=vec4((texture(A,L).x+texture(A,R).x+texture(A,D).x+texture(A,T).x-texture(B,v).x)*.25);}`),
+    grad:F(`void main(){${N}o=vec4(texture(A,v).xy-vec2(texture(B,R).x-texture(B,L).x,texture(B,T).x-texture(B,D).x),0,1);}`),
+    show:F(`void main(){${N}vec3 d=max(texture(A,v).rgb,0.);
+      float gx=dot(texture(A,R).rgb-texture(A,L).rgb,vec3(1)),gy=dot(texture(A,T).rgb-texture(A,D).rgb,vec3(1));
+      vec3 n=normalize(vec3(-gx,-gy,.9));
+      vec3 c=vec3(1.,.992,.984)*exp(-d);
+      c*=1.+.22*dot(n.xy,normalize(vec2(-1,1)));
+      c+=.28*pow(max(dot(n,normalize(vec3(-.5,.6,.7))),0.),40.)*smoothstep(.2,1.5,dot(d,vec3(1)));
+      float y=dot(c,vec3(.2126,.7152,.0722));c=mix(c,vec3(1),clamp((.34-y)/(1.001-y),0.,1.));
+      o=vec4(c,1);}`)
+  };
+  const buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
+  for(const k in P)gl.bindAttribLocation(P[k].p,0,'a'),gl.linkProgram(P[k].p);
+  for(const k in P){const q=P[k];for(const n in q.u)q.u[n]=gl.getUniformLocation(q.p,n)}
+  gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
+  const target=(w,h)=>{const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA16F,w,h,0,gl.RGBA,gl.HALF_FLOAT,null);
+    for(const[k,x]of[[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,k,x);
+    const f=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,f);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,t,0);gl.viewport(0,0,w,h);gl.clearColor(0,0,0,1);gl.clear(gl.COLOR_BUFFER_BIT);return{t,f,w,h}};
+  const pair=(w,h)=>{let a=target(w,h),b=target(w,h);return{get r(){return a},get w(){return b},swap(){[a,b]=[b,a]},free(){for(const x of[a,b]){gl.deleteTexture(x.t);gl.deleteFramebuffer(x.f)}}}};
+  let vel,dye,prs,cur,dv,asp=1;
+  const size=()=>{
+    const ch=fit(c,1.5);if(!ch&&vel)return false;
+    for(const x of[vel,dye,prs,cur,dv])x?.free();
+    asp=c.width/c.height;const dim=n=>asp>1?[Math.round(n*asp),n]:[n,Math.round(n/asp)];
+    const s=dim(144),d=dim(innerWidth<700?440:640);
+    vel=pair(...s);prs=pair(...s);cur=pair(...s);dv=pair(...s);dye=pair(...d);return true};
+  const pass=(q,out,A,B,set={})=>{
+    gl.useProgram(q.p);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,A.t);gl.uniform1i(q.u.A,0);
+    if(B){gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,B.t);gl.uniform1i(q.u.B,1)}
+    if(q.u.px)gl.uniform2f(q.u.px,1/A.w,1/A.h);
+    for(const k in set){const x=set[k];Array.isArray(x)?gl['uniform'+x.length+'f'](q.u[k],...x):gl.uniform1f(q.u[k],x)}
+    gl.bindFramebuffer(gl.FRAMEBUFFER,out?out.f:null);gl.viewport(0,0,out?out.w:c.width,out?out.h:c.height);gl.drawArrays(gl.TRIANGLES,0,3)};
+  const to=(d,q,A,B,s)=>{pass(q,d.w,A,B,s);d.swap()};
+  /* x,y from 0 to 1 with y down; dx,dy are the same units per event */
+  const splat=(x,y,dx,dy,k,amt=.4,r=.0022)=>{
+    to(vel,P.splat,vel.r,null,{pt:[x,1-y],col:[dx*5200*Math.min(asp,1.6),-dy*5200,0],r,asp});
+    if(amt)to(dye,P.splat,dye.r,null,{pt:[x,1-y],col:INKS[k][2].map(n=>n*amt),r:r*.8*Math.min(1,asp),asp})};
+  const step=dt=>{
+    to(cur,P.curl,vel.r);to(vel,P.vort,vel.r,cur.r,{dt});to(dv,P.div,vel.r);
+    for(let i=0;i<18;i++)to(prs,P.pres,prs.r,dv.r);
+    to(vel,P.grad,vel.r,prs.r);to(dye,P.adv,vel.r,dye.r,{dt,fade:.16});to(vel,P.adv,vel.r,vel.r,{dt,fade:.28})};
+  const seed=()=>{
+    for(let i=0;i<100;i++){
+      const t=i/100,a=t*7.5;
+      splat(.68+Math.cos(a)*.2*(1-t*.5),.45+Math.sin(a)*.3*(1-t*.4),-Math.sin(a)*.05,Math.cos(a)*.06,[0,1,0,2,0,1][Math.floor(i/6)%6],.24,.004);
+      if(i%3===0)splat(.12+t*.35,.9-t*.35,.03,-.03*Math.cos(a*2),i%2?1:2,.16,.003);
+      step(.016)}};
+  return{size,splat,step,seed,draw:()=>pass(P.show,null,dye.r)};
+};
+const water=$('#fluid'),fluid=makeFluid(water);
+if(fluid){
+  fluid.size();fluid.seed();fluid.draw();
+  let lp=null,moved=0;
+  $('#pour').addEventListener('pointermove',e=>{if(document.documentElement.classList.contains('broken'))return;const[x,y]=at(water,e),w=water.clientWidth,h=water.clientHeight;if(lp)fluid.splat(x/w,y/h,(x-lp[0])/w,(y-lp[1])/h,ink,Math.min(Math.hypot(x-lp[0],y-lp[1])/60,.4));lp=[x,y];moved=performance.now()});
+  $('#pour').addEventListener('pointerleave',()=>lp=null);
+  $('#pour').addEventListener('pointerdown',e=>{
+    if(e.target.closest('button,a')||document.documentElement.classList.contains('broken'))return;
+    const[x,y]=at(water,e),X=x/water.clientWidth,Y=y/water.clientHeight;lp=[x,y];
+    fluid.splat(X,Y,0,0,ink,1.5,.009);
+    for(let i=0;i<12;i++){const a=i/12*6.283;fluid.splat(X+Math.cos(a)*.025,Y+Math.sin(a)*.035,Math.cos(a)*.07,Math.sin(a)*.07,ink,.3,.0015)}
+    pluck(.16)});
+  live(water,(dt,t)=>{
+    if(fluid.size())fluid.seed();
+    if(!calm&&performance.now()-moved>900){ /* an unseen hand keeps stirring when nobody is */
+      const x=.62+.27*Math.sin(t*.53),y=.48+.3*Math.sin(t*.81+1);
+      fluid.splat(x,y,.0075*Math.cos(t*.53),.011*Math.cos(t*.81+1),Math.floor(t/4)%3,.07,.003)}
+    fluid.step(dt);fluid.draw()});
+}
+
+/* ---------- 2. the bottle, driven by scroll ---------- */
+const bottle=$('#bottle'),part=Object.fromEntries(['cap','pip','glass','label','blob','shine','tags','shadow'].map(k=>[k,$('#'+k)]));
+live(bottle,(dt,t)=>{
+  const r=bottle.getBoundingClientRect();
+  let p=calm?1:clamp((-r.top/(r.height-innerHeight)-.08)/.72);
+  p=p*p*(3-2*p);
+  const f=calm?0:p*5,T=(k,x,y,a,ox=280,oy=480)=>part[k].setAttribute('transform',`translate(${x} ${y}) rotate(${a} ${ox} ${oy})`);
+  T('cap',-12*p,-228*p+f*Math.sin(t*1.3),-11*p,280,300);
+  T('pip',10*p,-175*p+f*Math.sin(t*1.1+1),5*p);
+  T('glass',-20*p,98*p+f*Math.sin(t*.9+2),-3*p);
+  T('label',145*p,165*p+f*Math.sin(t*1.2+3),9*p,280,518);
+  part.tags.style.opacity=clamp((p-.65)*3);
+  part.shadow.setAttribute('transform',`translate(0 ${262*p})`);
+  /* ink outline: bottle-shaped when closed, a wobbling drop when free */
+  const cx=280,cy=532+278*p,pts=[];
+  for(let i=0;i<72;i++){
+    const a=i/72*6.2832,c=Math.cos(a),s=Math.sin(a),e=.28,w=1+(calm?0:p*.07*(Math.sin(a*3+t*2.1)+.7*Math.sin(a*2-t*1.6)));
+    const bx=99*Math.sign(c)*Math.abs(c)**e,by=86*Math.sign(s)*Math.abs(s)**e;
+    pts.push([cx+bx*(1-p)+86*c*w*p,cy+by*(1-p)+72*s*w*p])}
+  part.blob.setAttribute('d','M'+pts.map(q=>q[0].toFixed(1)+' '+q[1].toFixed(1)).join('L')+'Z');
+  const sh=part.shine;sh.setAttribute('cx',cx-36);sh.setAttribute('cy',cy-34);sh.setAttribute('rx',20*p);sh.setAttribute('ry',10*p);sh.setAttribute('transform',`rotate(-30 ${cx-36} ${cy-34})`);
+});
+
+/* ---------- 3. droplets ---------- */
+const dots=$('#dots'),dc=dots.getContext('2d');
+let shape=null,N=0,X,Y,U,W,TX,TY,img,pix,dotPtr=null;
+const drawShape=(g,w,h)=>{
+  g.fillStyle='#000';g.save();
+  if(!shape){
+    const s=$('#word').value.trim()||'Spill';let f=h*.5;g.font=`${f}px "Dela Gothic One",Impact,sans-serif`;
+    f*=Math.min(1,w*.9/g.measureText(s).width);g.font=`${f}px "Dela Gothic One",Impact,sans-serif`;g.textAlign='center';g.textBaseline='middle';g.fillText(s,w/2,h*.54);
+  }else{
+    const k=Math.min(w/520,h/470);g.translate(w/2,h*.54);g.scale(k,k);g.beginPath();
+    if(shape==='fish'){g.moveTo(-210,0);g.bezierCurveTo(-130,-125,40,-125,120,-18);g.bezierCurveTo(150,-40,185,-95,225,-100);g.bezierCurveTo(195,-40,195,40,225,100);g.bezierCurveTo(185,95,150,40,120,18);g.bezierCurveTo(40,125,-130,125,-210,0);g.fill();
+      g.beginPath();g.moveTo(-60,-85);g.quadraticCurveTo(0,-165,70,-125);g.lineTo(50,-65);g.fill();
+      g.globalCompositeOperation='destination-out';g.beginPath();g.arc(-135,-20,13,0,7);g.fill();g.lineWidth=9;for(const x of[-85,-25,35]){g.beginPath();g.arc(x-55,0,70,-.75,.75);g.stroke()}}
+    if(shape==='moon'){g.arc(0,0,155,0,7);g.fill();g.globalCompositeOperation='destination-out';g.beginPath();g.arc(70,-40,130,0,7);g.fill();g.globalCompositeOperation='source-over';for(const[x,y,r]of[[90,-60,16],[150,20,9],[60,40,8]]){g.beginPath();g.arc(x,y,r,0,7);g.fill()}}
+    if(shape==='wave'){g.lineWidth=24;g.lineCap='round';for(let j=0;j<5;j++){g.beginPath();for(let x=-230;x<=230;x+=6){const y=-110+j*55+Math.sin(x/42+j*.9)*24;x>-230?g.lineTo(x,y):g.moveTo(x,y)}g.stroke()}}
+  }g.restore()};
+const aim=()=>{
+  const w=dots.width,h=dots.height;if(!w||!h)return;const c=new OffscreenCanvas(w,h),g=c.getContext('2d',{willReadFrequently:true});drawShape(g,w,h);
+  const d=g.getImageData(0,0,w,h).data,hit=[];for(let y=0;y<h;y+=2)for(let x=0;x<w;x+=2)if(d[(y*w+x)*4+3]>128)hit.push(x,y);
+  const m=hit.length/2;if(!m)return;
+  for(let i=0;i<N;i++){const k=Math.floor(Math.random()*m)*2;TX[i]=hit[k]+rnd(-1,1);TY[i]=hit[k+1]+rnd(-1,1);U[i]+=rnd(-9,9);W[i]+=rnd(-9,9)}};
+const sizeDots=()=>{
+  if(!fit(dots,1.5)&&X)return;const w=dots.width,h=dots.height;
+  if(!X){N=innerWidth<700?14000:26000;[X,Y,U,W,TX,TY]=Array.from({length:6},()=>new Float32Array(N));for(let i=0;i<N;i++){X[i]=rnd(0,w);Y[i]=rnd(0,h)}}
+  img=dc.createImageData(w,h);pix=new Uint32Array(img.data.buffer);aim()};
+const RED=0xff1f43f5,WHITE=0xfffbfdff,DARK=0xff2b1117;
+for(const ev of['pointermove','pointerdown'])$('#words').addEventListener(ev,e=>{const[x,y]=at(dots,e),k=dots.width/dots.clientWidth;dotPtr=[x*k,y*k]});
+$('#words').addEventListener('pointerleave',()=>dotPtr=null);
+live(dots,()=>{
+  sizeDots();const w=dots.width,h=dots.height,R=Math.min(w,h)*.15,R2=R*R,big=w>1000;pix.fill(RED);
+  for(let i=0;i<N;i++){
+    const k=.012+(i%17)*.0011;
+    U[i]=(U[i]+(TX[i]-X[i])*k)*.87;W[i]=(W[i]+(TY[i]-Y[i])*k)*.87;
+    if(dotPtr){const dx=X[i]-dotPtr[0],dy=Y[i]-dotPtr[1],q=dx*dx+dy*dy;if(q<R2&&q>.01){const l=Math.sqrt(q),s=(1-l/R)*5/l;U[i]+=(dx-dy*.7)*s;W[i]+=(dy+dx*.7)*s}}
+    X[i]+=U[i];Y[i]+=W[i];
+    const x=X[i]|0,y=Y[i]|0;
+    if(x>0&&y>0&&x<w-3&&y<h-3){const o=y*w+x,c=i%9?WHITE:DARK;pix[o]=c;pix[o+1]=c;pix[o+w]=c;pix[o+w+1]=c;if(big){pix[o+2]=c;pix[o+w+2]=c;pix[o+2*w]=c;pix[o+2*w+1]=c;pix[o+2*w+2]=c}}
+  }
+  dc.putImageData(img,0,0)});
+const pick=s=>{shape=s;$$('[data-s]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.s===s));if(X)aim();pluck()};
+$$('[data-s]').forEach(b=>b.onclick=()=>pick(b.dataset.s));
+$('#word').oninput=()=>pick(null);
+$('#words form').onsubmit=e=>e.preventDefault();
+
+/* ---------- 4. cloth ---------- */
+const sheet=$('#sheet'),gl=sheet.getContext('webgl',{antialias:true,alpha:true,premultipliedAlpha:false});
+const CW=43,CH=innerWidth<700?54:30,CN=CW*CH;
+let px,py,pz,ox,oy,oz,hE,vE,rest=10,grab=null,cutting=false,cp=null,clothW=0,left=0,topY=0;
+const pinned=i=>i<CW&&(i%6===0||i===CW-1);
+const hang=()=>{
+  const w=sheet.clientWidth,h=sheet.clientHeight;
+  clothW=Math.min(w*.82,h*.86);rest=clothW/(CW-1);left=(w-clothW)/2;topY=h*.27;
+  [px,py,pz,ox,oy,oz]=Array.from({length:6},()=>new Float32Array(CN));
+  for(let i=0;i<CN;i++){px[i]=ox[i]=left+(i%CW)*rest;py[i]=oy[i]=topY+Math.floor(i/CW)*rest;pz[i]=oz[i]=Math.sin((i%CW)*.5)*7}
+  hE=new Uint8Array(CN).fill(1);vE=new Uint8Array(CN).fill(1);
+  for(let i=0;i<CN;i++){if(i%CW===CW-1)hE[i]=0;if(i>=CN-CW)vE[i]=0}};
+const poster=()=>{
+  const c=document.createElement('canvas');const H=Math.round(1024*(CH-1)/(CW-1)),D=H-698;c.width=1024;c.height=H;const g=c.getContext('2d');
+  g.fillStyle='#ffbccb';g.fillRect(0,0,1024,H);
+  g.fillStyle='#f5431f';g.beginPath();g.arc(690,270+D*.6,215,0,7);g.fill();
+  g.fillStyle='#fffdfb';for(let j=0;j<4;j++){g.fillStyle=['#fffdfb','#8fd8e6','#2434dc','#17112b'][j];g.beginPath();g.moveTo(0,H);for(let x=0;x<=1024;x+=8)g.lineTo(x,D+400+j*68+Math.sin(x/95+j*1.5)*32+Math.sin(x/41+j)*8);g.lineTo(1024,H);g.fill()}
+  g.fillStyle='#17112b';g.font='190px "Dela Gothic One",Impact,sans-serif';g.fillText('Spill',46,232);
+  g.font='700 34px "Zen Kaku Gothic New",sans-serif';g.fillText('Do not touch until dry',54,300);
+  return c};
+if(gl){
+  const q=program(gl,`attribute vec3 p,n;attribute vec2 t;uniform vec2 s;varying vec3 vn;varying vec2 vt;void main(){vn=n;vt=t;float k=1100./(1100.-p.z);vec2 c=(p.xy-s*.5)*k/(s*.5);gl_Position=vec4(c.x,-c.y,-p.z/2000.,1);}`,
+  `precision mediump float;varying vec3 vn;varying vec2 vt;uniform sampler2D A;void main(){vec3 n=normalize(vn);float back=gl_FrontFacing?1.:0.;if(n.z<0.)n=-n;vec3 c=texture2D(A,vt).rgb;float l=.58+.5*max(dot(n,normalize(vec3(-.55,-.45,.75))),0.);float sp=pow(max(dot(n,normalize(vec3(-.4,-.3,.9))),0.),50.)*.1;gl_FragColor=vec4(c*l+sp,1);}`);
+  gl.useProgram(q.p);
+  const vb=gl.createBuffer(),ib=gl.createBuffer(),data=new Float32Array(CN*8),idx=new Uint16Array(CN*6);
+  gl.bindBuffer(gl.ARRAY_BUFFER,vb);gl.bufferData(gl.ARRAY_BUFFER,data.byteLength,gl.DYNAMIC_DRAW);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib);
+  for(const[k,n,o]of[['p',3,0],['n',3,12],['t',2,24]]){const l=gl.getAttribLocation(q.p,k);gl.enableVertexAttribArray(l);gl.vertexAttribPointer(l,n,gl.FLOAT,false,32,o)}
+  const tex=gl.createTexture(),paint=()=>{gl.bindTexture(gl.TEXTURE_2D,tex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,poster());gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE)};
+  paint();document.fonts?.load('40px "Dela Gothic One"').then(()=>{paint();if(X)aim()}).catch(()=>{});
+  gl.enable(gl.DEPTH_TEST);
+  const link=(a,b,E)=>{
+    let dx=px[b]-px[a],dy=py[b]-py[a],dz=pz[b]-pz[a];const d=Math.sqrt(dx*dx+dy*dy+dz*dz)||1;
+    if(d>rest*3.4){E[a]=0;pluck(.05);return}
+    const pa=pinned(a),pb=pinned(b),k=(d-rest)/d*(pa||pb?1:.5);dx*=k;dy*=k;dz*=k;
+    if(!pa){px[a]+=dx;py[a]+=dy;pz[a]+=dz}if(!pb){px[b]-=dx;py[b]-=dy;pz[b]-=dz}};
+  const move=t=>{
+    const g=rest*.018;
+    for(let i=0;i<CN;i++){
+      if(pinned(i))continue;
+      const wind=calm?0:rest*.016*(Math.sin(t*1.5+px[i]*.009)+.6*Math.sin(t*2.7+py[i]*.013)+.35);
+      const x=px[i],y=py[i],z=pz[i];
+      px[i]+=(x-ox[i])*.988+wind*.12;py[i]+=(y-oy[i])*.988+g;pz[i]+=(z-oz[i])*.985+wind;ox[i]=x;oy[i]=y;oz[i]=z}
+    if(grab)for(const[i,dx,dy]of grab.list){px[i]+=(cp[0]+dx-px[i])*.5;py[i]+=(cp[1]+dy-py[i])*.5;pz[i]+=(50-pz[i])*.1}
+    for(let n=0;n<7;n++)for(let i=0;i<CN;i++){if(hE[i])link(i,i+1,hE);if(vE[i])link(i,i+CW,vE)}};
+  hang();let acc=0;
+  live(sheet,(dt,t)=>{
+    if(fit(sheet,2))hang();
+    acc+=dt;while(acc>=1/60){move(t);acc-=1/60}
+    let m=0;
+    for(let i=0;i<CN;i++){
+      const x=i%CW,y=Math.floor(i/CW),a=x?i-1:i,b=x<CW-1?i+1:i,c=y?i-CW:i,d=y<CH-1?i+CW:i;
+      const ux=px[b]-px[a],uy=py[b]-py[a],uz=pz[b]-pz[a],vx=px[d]-px[c],vy=py[d]-py[c],vz=pz[d]-pz[c];
+      data.set([px[i],py[i],pz[i],uy*vz-uz*vy,uz*vx-ux*vz,ux*vy-uy*vx,x/(CW-1),y/(CH-1)],i*8);
+      if(x<CW-1&&y<CH-1&&hE[i]&&hE[i+CW]&&vE[i]&&vE[i+1]){idx[m++]=i;idx[m++]=i+CW;idx[m++]=i+1;idx[m++]=i+1;idx[m++]=i+CW;idx[m++]=i+CW+1}}
+    gl.viewport(0,0,sheet.width,sheet.height);gl.clearColor(36/255,52/255,220/255,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+    /* rail and pegs, scissored rectangles */
+    const k=sheet.width/sheet.clientWidth,box=(x,y,w,h,c)=>{gl.scissor(x*k,sheet.height-(y+h)*k,w*k,h*k);gl.clearColor(...c,1);gl.clear(gl.COLOR_BUFFER_BIT)};
+    gl.enable(gl.SCISSOR_TEST);box(0,topY-9,sheet.clientWidth,5,[1,.99,.98]);gl.disable(gl.SCISSOR_TEST);
+    gl.uniform2f(q.u.s,sheet.clientWidth,sheet.clientHeight);
+    gl.bufferSubData(gl.ARRAY_BUFFER,0,data);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,idx.subarray(0,m),gl.DYNAMIC_DRAW);gl.drawElements(gl.TRIANGLES,m,gl.UNSIGNED_SHORT,0);
+    gl.enable(gl.SCISSOR_TEST);for(let i=0;i<CW;i++)if(pinned(i))box(px[i]-5,topY-16,10,30,[.96,.26,.12]);gl.disable(gl.SCISSOR_TEST)});
+  const slice=(a,b)=>{const n=Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/(rest*.4))||1;let did=0;
+    for(let s=0;s<=n;s++){const x=a[0]+(b[0]-a[0])*s/n,y=a[1]+(b[1]-a[1])*s/n;for(let i=0;i<CN;i++)if(Math.hypot(px[i]-x,py[i]-y)<rest*.75){if(hE[i]||vE[i])did=1;hE[i]=0;vE[i]=0}}if(did)pluck(.06)};
+  sheet.addEventListener('pointerdown',e=>{cp=at(sheet,e);try{sheet.setPointerCapture(e.pointerId)}catch{}
+    if(cutting){grab=null;slice(cp,cp);return}
+    const list=[];for(let i=0;i<CN;i++){const dx=px[i]-cp[0],dy=py[i]-cp[1];if(Math.hypot(dx,dy)<rest*2.2&&!pinned(i))list.push([i,dx,dy])}grab=list.length?{list}:null});
+  sheet.addEventListener('pointermove',e=>{const n=at(sheet,e);
+    if(cutting&&e.buttons&&cp)slice(cp,n);
+    else if(!e.buttons&&cp)for(let i=0;i<CN;i++){const d=Math.hypot(px[i]-n[0],py[i]-n[1]);if(d<rest*5&&!pinned(i))pz[i]-=(1-d/(rest*5))*Math.min(Math.hypot(n[0]-cp[0],n[1]-cp[1]),30)*.12}
+    cp=n});
+  for(const ev of['pointerup','pointercancel','lostpointercapture'])sheet.addEventListener(ev,()=>grab=null);
+  $('#hang').onclick=()=>{hang();pluck()};
+}
+const tool=c=>{cutting=c;$('#cut').setAttribute('aria-pressed',c);$('#pull').setAttribute('aria-pressed',!c);sheet.style.cursor=c?'crosshair':'grab'};
+$('#cut').onclick=()=>tool(true);$('#pull').onclick=()=>tool(false);
+
+/* ---------- 5. break the page ---------- */
+const root=document.documentElement,smash=$('#smash');
+let world=null;
+const restore=()=>{
+  if(!world)return;const w=world;world=null;cancelAnimationFrame(w.raf);Matter.Engine.clear(w.eng);
+  root.classList.remove('broken');root.classList.add('home');for(const b of w.items)b.el.style.transform='';
+  smash.textContent='Break this page';setTimeout(()=>root.classList.remove('home'),950)};
+const breakIt=()=>{
+  if(world)return restore();
+  if(!window.Matter){smash.textContent='Physics did not load';return}
+  root.classList.remove('home');
+  const{Engine,Bodies,Body,Composite,Constraint,Query,Events}=Matter,eng=Engine.create(),w=innerWidth,h=innerHeight,items=[];
+  for(const el of $$('.fall')){
+    const r=el.getBoundingClientRect();if(r.bottom<0||r.top>h||r.right<0||r.left>w||r.width<2)continue;
+    const letter=el.classList.contains('ch'),H=letter?r.height*.72:r.height*.86;
+    const b=Bodies.rectangle(r.left+r.width/2,r.top+r.height/2,r.width*.94,H,{restitution:.35,friction:.4,frictionAir:.008,chamfer:{radius:Math.min(H,r.width)*.12}});
+    Body.setVelocity(b,{x:rnd(-4,4),y:rnd(-9,-1)});Body.setAngularVelocity(b,rnd(-.06,.06));
+    items.push({el,b,x:b.position.x,y:b.position.y})}
+  const wall=(x,y,a,b)=>Bodies.rectangle(x,y,a,b,{isStatic:true});
+  Composite.add(eng.world,[wall(w/2,h+100,w*3,200),wall(-100,h/2,200,h*6),wall(w+100,h/2,200,h*6),wall(w/2,-h-100,w*3,200),...items.map(i=>i.b)]);
+  Events.on(eng,'collisionStart',e=>{for(const p of e.pairs){const v=Math.abs(p.bodyA.speed-p.bodyB.speed);if(v>5)pluck(Math.min(v/150,.12))}});
+  world={eng,items,raf:0,hold:null,w,h};root.classList.add('broken');smash.textContent='Put it back';
+  let last=performance.now(),acc=0;
+  const loop=t=>{
+    if(!world)return;acc+=Math.min(t-last,50);last=t;while(acc>=1000/60){Engine.update(eng,1000/60);acc-=1000/60}
+    const wr=water.getBoundingClientRect(),wet=fluid&&wr.bottom>40;
+    for(const i of items){
+      const p=i.b.position;i.el.style.transform=`translate(${p.x-i.x}px,${p.y-i.y}px) rotate(${i.b.angle}rad)`;
+      /* falling letters drag the ink with them */
+      if(wet&&i.b.speed>3&&p.y<wr.bottom&&Math.random()<Math.min(.5,8/items.length))fluid.splat((p.x-wr.left)/wr.width,(p.y-wr.top)/wr.height,i.b.velocity.x/wr.width*.8,i.b.velocity.y/wr.height*.8,ink,.14,.003)}
+    world.raf=requestAnimationFrame(loop)};
+  world.raf=requestAnimationFrame(loop);
+  world.down=(x,y)=>{
+    const b=Query.point(items.map(i=>i.b),{x,y})[0];
+    if(b){world.hold=Constraint.create({pointA:{x,y},bodyB:b,pointB:{x:x-b.position.x,y:y-b.position.y},stiffness:.12,damping:.08,length:0});Composite.add(eng.world,world.hold)}
+    else{pluck(.18,0);for(const{b}of items){const dx=b.position.x-x,dy=b.position.y-y,d=Math.hypot(dx,dy)||1,f=Math.max(0,1-d/Math.max(w,h)*1.3)*26;Body.setVelocity(b,{x:b.velocity.x+dx/d*f,y:b.velocity.y+dy/d*f-f*.35});Body.setAngularVelocity(b,rnd(-.2,.2))}}};
+  world.up=()=>{if(world?.hold){Composite.remove(eng.world,world.hold);world.hold=null}};
+};
+addEventListener('pointerdown',e=>{if(!world||e.target===smash)return;e.preventDefault();e.stopPropagation();world.down(e.clientX,e.clientY)},true);
+addEventListener('pointermove',e=>{if(world?.hold)world.hold.pointA={x:e.clientX,y:e.clientY}});
+for(const ev of['pointerup','pointercancel'])addEventListener(ev,()=>world?.up());
+for(const ev of['click','mousedown','dragstart'])addEventListener(ev,e=>{if(world&&e.target!==smash){e.preventDefault();e.stopPropagation()}},true);
+addEventListener('keydown',e=>{if(e.key==='Escape')restore()});
+addEventListener('resize',()=>{if(world&&(innerWidth!==world.w||Math.abs(innerHeight-world.h)>120))restore()});
+smash.onclick=breakIt;$('#smash2').onclick=()=>{if(!world)breakIt()};
+
+const hot=window.claude?.hot;
+hot?.snapshot?.(()=>({word:$('#word').value,shape,ink}));
+const boot=d=>{if(!d)return;if(d.word!=null)$('#word').value=d.word;if(d.shape)pick(d.shape);if(d.ink)$('#ink'+d.ink)?.click()};
+hot?.ready?hot.ready(boot):boot(hot?.data);
+}
+</script>
+</body>
+</html>
